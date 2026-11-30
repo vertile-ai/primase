@@ -22,6 +22,15 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class TokenRates(_Strict):
+    """USD per million tokens, frozen for this experiment."""
+
+    output: float = Field(ge=0, allow_inf_nan=False)
+    input: float = Field(ge=0, allow_inf_nan=False)
+    cache_read: float = Field(ge=0, allow_inf_nan=False)
+    cache_write: float = Field(ge=0, allow_inf_nan=False)
+
+
 class ModelSpec(_Strict):
     id: str = Field(description="exact model id as accepted by the agent CLI, e.g. composer-2.5")
     label: str | None = None
@@ -220,6 +229,7 @@ class ExperimentConfig(_Strict):
     env_file: Path | None = None
     secrets: list[str] = Field(default_factory=list)
     agent: AgentSpec = Field(default_factory=AgentSpec)
+    pricing: dict[str, TokenRates] = Field(default_factory=dict)
     models: list[ModelSpec] = Field(default_factory=list)
     variants: dict[str, VariantSpec]
     baseline: str | None = Field(None, description="variant name treated as the comparison baseline")
@@ -315,6 +325,8 @@ class ExperimentConfig(_Strict):
     def canonical_dict(self) -> dict[str, Any]:
         """Resolved, hashable experiment config (paths as strings, no private attrs)."""
         data = self.model_dump(mode="json")
+        if not data["pricing"]:
+            data.pop("pricing")
         return data
 
     def config_hash(self) -> str:

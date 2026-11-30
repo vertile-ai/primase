@@ -31,6 +31,8 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
+from .config import TokenRates
+from .paired_price import paired_price_lines
 from .schema import CSV_FIELDS, TrialResult
 
 METRICS = (
@@ -460,7 +462,10 @@ def _rate(v: float | None) -> str:
     return "–" if v is None else f"{v:.0%}"
 
 
-def markdown(rows: list[TrialResult], title: str, baseline: str = "control", notes: list[str] | None = None) -> str:
+def markdown(
+    rows: list[TrialResult], title: str, baseline: str = "control", notes: list[str] | None = None,
+    pricing: dict[str, TokenRates] | None = None,
+) -> str:
     lines = [f"# {title}", ""]
     if notes:
         lines += [f"> {n}" for n in notes] + [""]
@@ -469,6 +474,7 @@ def markdown(rows: list[TrialResult], title: str, baseline: str = "control", not
         f"Baseline: `{baseline}` · variants: {', '.join(f'`{v}`' for v in variants)}",
         "",
     ]
+    lines.extend(paired_price_lines(rows, baseline, pricing or {}))
     heads = verdicts(rows, baseline)
     if heads:
         lines += [

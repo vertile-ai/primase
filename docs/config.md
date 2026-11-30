@@ -125,3 +125,23 @@ models:
 ```
 
 Harness model string = `provider_prefix/id` (or just `id` when prefix is empty).
+
+### Paired usage and price
+
+The report matches baseline and variant by suite, model, task and trial index. It sums output,
+uncached input, cache read and cache write tokens only when both verifier outcomes passed and
+both trials have complete usage. The percentage change uses the baseline estimated USD as its
+denominator. A missing counter excludes the pair; a recorded zero is valid.
+
+Set prices in USD per million tokens under the exact model ID, using the provider's rates for
+the experiment. The following numbers are an example. Auto Balance defaults to the same fixed
+reference rates shown here. Estimated prices are separate from billed usage.
+
+```yaml
+pricing:
+  "auto-smart[optimize_for=balanced]":
+    output: 6
+    input: 1.25
+    cache_read: 0.25
+    cache_write: 1.25
+```

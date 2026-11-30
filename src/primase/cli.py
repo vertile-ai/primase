@@ -57,7 +57,7 @@ def _report(cfg: ExperimentConfig, rows: list[TrialResult], notes: list[str] | N
     out = cfg.results_path
     csv_p = write_csv(rows, out / "trials.csv")
     md_p = out / "summary.md"
-    md_p.write_text(markdown(rows, f"primase – {cfg.name}", cfg.baseline_name, notes))
+    md_p.write_text(markdown(rows, f"primase – {cfg.name}", cfg.baseline_name, notes, cfg.pricing))
     return csv_p, md_p
 
 
