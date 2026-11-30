@@ -8,7 +8,7 @@ from .schema import TrialResult
 
 AUTO_BALANCE = "auto-smart[optimize_for=balanced]"
 AUTO_REFERENCE = TokenRates(output=6, input=1.25, cache_read=0.25, cache_write=1.25)
-BUCKETS = ("output", "input", "cache_read", "cache_write")
+BUCKETS = ("input", "cache_read", "output", "cache_write")
 
 
 def paired_price_lines(rows: list[TrialResult], baseline: str, pricing: dict[str, TokenRates]) -> list[str]:
