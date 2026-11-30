@@ -66,7 +66,8 @@ def paired_price_lines(rows: list[TrialResult], baseline: str, pricing: dict[str
             for i, bucket in enumerate(BUCKETS):
                 a, b = totals[0][i], totals[1][i]
                 rate = Decimal(str(getattr(rates, bucket))) if rates else None
-                lines.append(f"| {bucket} | {a:,} | {b:,} | {b - a:+,} | {rate if rate is not None else '–'} |")
+                label = bucket.replace("_", " ").title()
+                lines.append(f"| {label} | {a:,} | {b:,} | {b - a:+,} | {rate if rate is not None else '–'} |")
                 if rate is not None:
                     costs[0] += a * rate / 1_000_000
                     costs[1] += b * rate / 1_000_000
