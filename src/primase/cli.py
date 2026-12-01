@@ -1,4 +1,4 @@
-"""`primase` CLI: plan | validate | run | collect | report | export | verify | scan-secrets."""
+"""`primase` CLI: plan | validate | run | collect | report | export | verify | scan-secrets | probe."""
 
 from __future__ import annotations
 
@@ -10,10 +10,11 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .backends import Validation
 from .config import ExperimentConfig, load_config
 from .export import export_bundle, load_rows_from_bundle, verify_bundle
 from .orchestrator import Orchestrator, PlannedTrial, plan
-from .report import markdown, write_csv
+from .report import markdown, row_from_csv, write_csv
 from .schema import TrialResult
 from .secrets import Redactor, SecretStore, parse_env_file
 
@@ -56,8 +57,33 @@ def _report(cfg: ExperimentConfig, rows: list[TrialResult], notes: list[str] | N
     out = cfg.results_path
     csv_p = write_csv(rows, out / "trials.csv")
     md_p = out / "summary.md"
-    md_p.write_text(markdown(rows, f"primase – {cfg.name}", cfg.baseline_name, notes))
+    md_p.write_text(markdown(rows, f"primase – {cfg.name}", cfg.baseline_name, notes, cfg.pricing))
     return csv_p, md_p
+
+
+def _probe_cmd(name: str | None, paths: list[Path]) -> int:
+    from .probes import get_probe, get_registry
+
+    if not name:
+        for pname, probe in sorted(get_registry().items()):
+            print(f"{pname}\t{probe.description}")
+        return 0
+    try:
+        probe = get_probe(name)
+    except KeyError as e:
+        print(e.args[0], file=sys.stderr)
+        return 2
+    found: dict[str, object] = {}
+    for root in paths or [Path.cwd()]:
+        dirs = [root] if root.name == probe.artifact_dir else sorted(root.rglob(probe.artifact_dir))
+        for d in dirs:
+            if d.is_dir() and (data := probe.collect(d)) is not None:
+                found[str(d)] = data
+    if not found:
+        print(f"no {name} artifacts under {[str(p) for p in paths] or ['.']}", file=sys.stderr)
+        return 1
+    print(json.dumps(found, indent=2, sort_keys=True))
+    return 0
 
 
 def _add_filter_flags(sp: argparse.ArgumentParser) -> None:
@@ -107,7 +133,14 @@ def main(argv: list[str] | None = None) -> int:
         "--names", default="", help="comma-separated secret env names to load (plus every key in --env-file)"
     )
     sc.add_argument("--prefix", action="append", default=[], help="also flag this literal prefix")
+
+    pb = sub.add_parser("probe", help="list probes, or summarize a probe's artifacts (e.g. agent/nodelog/)")
+    pb.add_argument("name", nargs="?", help="probe name (omit to list probes)")
+    pb.add_argument("paths", nargs="*", help="artifact dirs, trial dirs, or job dirs (searched recursively)")
     args = ap.parse_args(argv)
+
+    if args.cmd == "probe":
+        return _probe_cmd(args.name, [Path(p) for p in args.paths])
 
     if args.cmd == "scan-secrets":
         vals: dict[str, str] = {}
@@ -164,14 +197,18 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     orch = Orchestrator(cfg, secrets)
+
+    def _line(p: PlannedTrial, v: Validation) -> str:
+        return (
+            f"{'OK ' if v.ok else 'BAD'} {p.spec.backend:6} {p.spec.suite}/{p.spec.task} "
+            f"{p.spec.variant}/{p.spec.agent}: {'; '.join(v.messages)}"
+        )
+
     if args.cmd == "validate":
         bad = 0
         for p, v in orch.validate(trials):
             bad += not v.ok
-            print(
-                f"{'OK ' if v.ok else 'BAD'} {p.spec.backend:6} {p.spec.suite}/{p.spec.task} "
-                f"{p.spec.variant}/{p.spec.agent}: {'; '.join(v.messages)}"
-            )
+            print(_line(p, v))
         print(f"# {len(trials) - bad}/{len(trials)} valid; secrets: {secrets.describe()}")
         return 1 if bad else 0
 
@@ -185,6 +222,12 @@ def main(argv: list[str] | None = None) -> int:
             for p in trials:
                 print(" ".join(get_backend(p.spec.backend, p.ctx.root).build_command(p.spec, p.ctx)))
             return 0
+        failed = [(p, v) for p, v in orch.validate(trials) if not v.ok]
+        if failed:
+            for p, v in failed:
+                print(_line(p, v))
+            print(f"# refusing to run: {len(failed)}/{len(trials)} trials failed validation", file=sys.stderr)
+            return 1
         rows, abort = orch.run(trials, force=args.force)
         csv_p, md_p = _report(
             cfg,
@@ -204,8 +247,7 @@ def main(argv: list[str] | None = None) -> int:
             with csv_path.open(newline="") as csv_file:
                 for rec in csv.DictReader(csv_file):
                     # coerce empty strings to None for optional fields
-                    clean = {k: (v if v != "" else None) for k, v in rec.items()}
-                    rows.append(TrialResult.model_validate(clean))
+                    rows.append(row_from_csv(rec))
         out = Path(args.output) if args.output else cfg.results_path / "bundle"
         path = export_bundle(cfg, rows, out, secrets=secrets)
         print(f"exported {len(rows)} trials → {path}")

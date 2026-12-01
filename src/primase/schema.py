@@ -91,6 +91,33 @@ class TrialResult(BaseModel):
             "which a timed-out/killed agent never writes)"
         ),
     )
+    usage_partial: bool = Field(
+        False,
+        description=(
+            "usage was reconstructed from per-message events because the agent never wrote its final "
+            "usage event (killed / timed out); a lower bound, excluded from token deltas"
+        ),
+    )
+    usage_reconnect: bool = Field(
+        False,
+        description=(
+            "the agent CLI reported a mid-run connection drop / resume (cursor-agent connection or retry "
+            "events); usage comes from per-model-call events when available, else it is usage_partial"
+        ),
+    )
+    usage_source: str | None = Field(
+        None, description="where the token counts came from, when the plugin reports it (e.g. result / model_call)"
+    )
+    # usage reconciliation audit (cursor-cli with CURSOR_EMIT_MODEL_CALL_USAGE=1); None when not reported
+    usage_model_calls: int | None = Field(
+        None, description="distinct per-model-call usage records seen (deduplicated by model_call_id)"
+    )
+    usage_model_call_totals: dict[str, int] | None = Field(
+        None, description="sum of the per-model-call usage records (inputTokens/outputTokens/cacheRead/Write)"
+    )
+    usage_result_totals: dict[str, int] | None = Field(
+        None, description="the agent's final result-event usage, same keys; compare with usage_model_call_totals"
+    )
     # usage
     input_tokens: int | None = Field(None, description="non-cached input tokens")
     output_tokens: int | None = None
@@ -112,6 +139,11 @@ class TrialResult(BaseModel):
     n_tool_calls: int | None = None
     tool_output_chars: int | None = Field(None, description="approx. model-visible chars of all tool results")
     tool_output_tokens_est: int | None = Field(None, description="tool_output_chars / 4 (approximation)")
+    tool_calls_by_name: dict[str, int] | None = Field(
+        None,
+        description="tool calls per label; shell calls split by program (e.g. 'Bash:agent-browser'), MCP by tool",
+    )
+    tool_result_images: int | None = Field(None, description="images returned in tool results (e.g. screenshots)")
     n_shell_calls: int | None = None
     shell_output_chars: int | None = None
     shell_output_tokens_est: int | None = None
@@ -135,11 +167,18 @@ class TrialResult(BaseModel):
     docker_image: str | None = None
     docker_image_digest: str | None = None
     network_mode: str | None = None
+    tool_versions: dict[str, str] | None = Field(
+        None, description="`<cmd> --version` first line for each variant require_commands entry"
+    )
     trajectory_path: str | None = None
     agent_log_path: str | None = None
     verifier_path: str | None = None
     # hygiene
     secret_files_scrubbed: int = 0
+    # observe-only instrumentation (experiment ``probes:``); absent unless a probe left artifacts
+    probes: dict[str, Any] | None = Field(
+        None, description="per-probe summary, e.g. {'nodelog': {'invocations': 12, ...}} (see primase.probes)"
+    )
 
     @property
     def passed(self) -> bool:

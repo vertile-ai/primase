@@ -151,7 +151,8 @@ def export_bundle(
         for r in rows:
             f.write(redactor(json.dumps(r.model_dump(mode="json"), default=str)) + "\n")
 
-    (dest / "summary.md").write_text(redactor(markdown(rows, f"primase – {cfg.name}", cfg.baseline_name)))
+    summary = markdown(rows, f"primase – {cfg.name}", cfg.baseline_name, pricing=cfg.pricing)
+    (dest / "summary.md").write_text(redactor(summary))
     (dest / "config.resolved.yaml").write_text(redactor(yaml.safe_dump(cfg.canonical_dict(), sort_keys=False)))
 
     traj_root = dest / "trajectories"

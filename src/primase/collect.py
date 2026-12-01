@@ -18,6 +18,7 @@ from .agents import claude_code as _claude
 from .agents import codex as _codex
 from .agents import collect_agent_metrics
 from .agents import cursor_cli as _cursor
+from .probes import collect_probes
 from .schema import Status, TrialResult
 
 # Backward-compatible names
@@ -214,6 +215,12 @@ def collect_trial(
         task=task,
         agent_timed_out=timed_out,
         usage_missing=u is None and prompt_total is None,
+        usage_partial=bool(metrics.extra.get("usage_partial")),
+        usage_reconnect=bool(metrics.extra.get("usage_reconnect")),
+        usage_source=metrics.extra.get("usage_source"),
+        usage_model_calls=metrics.extra.get("usage_model_calls"),
+        usage_model_call_totals=metrics.extra.get("usage_model_call_totals"),
+        usage_result_totals=metrics.extra.get("usage_result_totals"),
         model=model,
         agent=ai.get("name"),
         agent_version=ai.get("version") or tstats.get("agent_version") or metrics.agent_version,
@@ -234,6 +241,8 @@ def collect_trial(
         n_tool_calls=n_tools,
         tool_output_chars=chars,
         tool_output_tokens_est=(chars // 4) if chars is not None else None,
+        tool_calls_by_name=metrics.extra.get("tool_calls_by_name") or None,
+        tool_result_images=metrics.extra.get("tool_result_images"),
         n_shell_calls=n_shell,
         shell_output_chars=sh_chars,
         shell_output_tokens_est=(sh_chars // 4) if sh_chars is not None else None,
@@ -244,6 +253,7 @@ def collect_trial(
         agent_setup_s=_span(res.get("agent_setup")),
         agent_s=_span(res.get("agent_execution")),
         verifier_s=_span(res.get("verifier")),
+        probes=collect_probes(agent_dir),
     )
 
 
