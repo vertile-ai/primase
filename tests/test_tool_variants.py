@@ -148,9 +148,13 @@ def test_harbor_overlay_renders_instruction_mcp_and_files(local_bench):
         {"name": "pw", "transport": "stdio", "command": "npx", "args": ["-y", "@playwright/mcp@latest"]}
     ]
     assert (od / "environment" / "skills" / "tool-a" / "SKILL.md").read_text() == "# tool-a skill"
-    # source task untouched (symlinked parent dir was materialized, not written through)
+    # source task untouched (overlay holds copies, nothing is written through)
     assert not (src_task / "environment" / "skills").exists()
     assert (src_task / "instruction.md").read_text().startswith("Open http")
+    # Harbor >= 0.25 rejects task inputs resolving outside the task dir: no top-level symlinks
+    assert not any(c.is_symlink() for c in od.iterdir())
+    for c in od.rglob("*"):
+        assert c.resolve().is_relative_to(od.resolve()), c
 
 
 def test_array_tables_are_table_boundaries():

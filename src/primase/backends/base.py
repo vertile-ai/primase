@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 from abc import ABC, abstractmethod
@@ -189,7 +188,7 @@ class Backend(ABC):
         overrides: dict[str, dict[str, Any]],
         extra_mutate: Any | None = None,
     ) -> Path | None:
-        """Create a per-trial task dir overlay (symlinks for untouched files).
+        """Create a per-trial task dir overlay (copies of untouched files).
 
         Applies, in order: task.toml table-key patches, ``extra_mutate`` (e.g. network policy),
         ``[[environment.mcp_servers]]`` blocks, instruction prepend/append, and ``overlay_files``.
@@ -224,7 +223,13 @@ class Backend(ABC):
         for child in src.iterdir():
             if child.name == "task.toml" or (instruction is not None and child.name == "instruction.md"):
                 continue
-            os.symlink(child.resolve(), dest / child.name)
+            # Copy, not symlink: Harbor >= 0.25 rejects task inputs that resolve outside the task dir
+            # ("Input paths must stay within the task"), so a symlinked tests/ or environment/ makes
+            # the overlay an invalid task. Symlinks *inside* the source tree are kept as links.
+            if child.is_dir():
+                shutil.copytree(child, dest / child.name, symlinks=True)
+            else:
+                shutil.copy2(child, dest / child.name, follow_symlinks=False)
         (dest / "task.toml").write_text(patched)
         if instruction is not None:
             (dest / "instruction.md").write_text(instruction)
