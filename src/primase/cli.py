@@ -1,4 +1,4 @@
-"""`primase` CLI: plan | validate | run | collect | report | export | verify | scan-secrets."""
+"""`primase` CLI: plan | validate | run | collect | report | export | verify | scan-secrets | probe."""
 
 from __future__ import annotations
 
@@ -61,6 +61,31 @@ def _report(cfg: ExperimentConfig, rows: list[TrialResult], notes: list[str] | N
     return csv_p, md_p
 
 
+def _probe_cmd(name: str | None, paths: list[Path]) -> int:
+    from .probes import get_probe, get_registry
+
+    if not name:
+        for pname, probe in sorted(get_registry().items()):
+            print(f"{pname}\t{probe.description}")
+        return 0
+    try:
+        probe = get_probe(name)
+    except KeyError as e:
+        print(e.args[0], file=sys.stderr)
+        return 2
+    found: dict[str, object] = {}
+    for root in paths or [Path.cwd()]:
+        dirs = [root] if root.name == probe.artifact_dir else sorted(root.rglob(probe.artifact_dir))
+        for d in dirs:
+            if d.is_dir() and (data := probe.collect(d)) is not None:
+                found[str(d)] = data
+    if not found:
+        print(f"no {name} artifacts under {[str(p) for p in paths] or ['.']}", file=sys.stderr)
+        return 1
+    print(json.dumps(found, indent=2, sort_keys=True))
+    return 0
+
+
 def _add_filter_flags(sp: argparse.ArgumentParser) -> None:
     sp.add_argument("--suite")
     sp.add_argument("--task")
@@ -108,7 +133,14 @@ def main(argv: list[str] | None = None) -> int:
         "--names", default="", help="comma-separated secret env names to load (plus every key in --env-file)"
     )
     sc.add_argument("--prefix", action="append", default=[], help="also flag this literal prefix")
+
+    pb = sub.add_parser("probe", help="list probes, or summarize a probe's artifacts (e.g. agent/nodelog/)")
+    pb.add_argument("name", nargs="?", help="probe name (omit to list probes)")
+    pb.add_argument("paths", nargs="*", help="artifact dirs, trial dirs, or job dirs (searched recursively)")
     args = ap.parse_args(argv)
+
+    if args.cmd == "probe":
+        return _probe_cmd(args.name, [Path(p) for p in args.paths])
 
     if args.cmd == "scan-secrets":
         vals: dict[str, str] = {}

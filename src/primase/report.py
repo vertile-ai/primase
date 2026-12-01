@@ -33,6 +33,7 @@ from typing import Any
 
 from .config import TokenRates
 from .paired_price import paired_price_lines
+from .probes import report_lines as report_probe_lines
 from .schema import CSV_FIELDS, TrialResult
 
 METRICS = (
@@ -83,6 +84,35 @@ def row_from_csv(rec: dict[str, str]) -> TrialResult:
         else:
             clean[k] = v
     return TrialResult.model_validate(clean)
+
+
+def usage_reconciliation_lines(rows: list[TrialResult]) -> list[str]:
+    """Per-model-call usage sum vs the final result event, for trials that reported both or either."""
+    audited = [r for r in rows if r.usage_model_calls is not None or r.usage_result_totals is not None]
+    if not audited:
+        return []
+    matched = [r for r in audited if r.usage_model_call_totals and r.usage_model_call_totals == r.usage_result_totals]
+    lines = [
+        "## Usage reconciliation",
+        "",
+        f"Per-model-call usage summed to exactly the final `result` usage in {len(matched)}/{len(audited)} trials.",
+    ]
+    other = [r for r in audited if r not in matched]
+    if other:
+        lines += [
+            "",
+            "| job | model calls | source | per-call total | result total | reconnect | partial |",
+            "|---|---|---|---|---|---|---|",
+        ]
+        for r in sorted(other, key=lambda r: r.job_name):
+            pc = sum((r.usage_model_call_totals or {}).values()) if r.usage_model_call_totals else None
+            rt = sum((r.usage_result_totals or {}).values()) if r.usage_result_totals else None
+            lines.append(
+                f"| `{r.job_name}` | {_fmt(r.usage_model_calls)} | {r.usage_source or '–'} | {_fmt(pc)} | "
+                f"{_fmt(rt)} | {'yes' if r.usage_reconnect else 'no'} | {'yes' if r.usage_partial else 'no'} |"
+            )
+    lines.append("")
+    return lines
 
 
 def _median(xs: list[Any]) -> float | None:
@@ -463,7 +493,10 @@ def _rate(v: float | None) -> str:
 
 
 def markdown(
-    rows: list[TrialResult], title: str, baseline: str = "control", notes: list[str] | None = None,
+    rows: list[TrialResult],
+    title: str,
+    baseline: str = "control",
+    notes: list[str] | None = None,
     pricing: dict[str, TokenRates] | None = None,
 ) -> str:
     lines = [f"# {title}", ""]
@@ -558,6 +591,8 @@ def markdown(
             top = ", ".join(f"`{k}` {n}" for k, n in list(d.items())[:10])
             lines.append(f"- **{v}**: {top}")
         lines.append("")
+    lines += report_probe_lines(rows)  # only when a probe left data (e.g. nodelog)
+    lines += usage_reconciliation_lines(rows)  # only when a plugin reported per-model-call usage
     lines += [
         "## Pass rate",
         "",
@@ -640,7 +675,8 @@ def markdown(
         lines.append(
             f"| {row.suite} | {row.task} | {row.model} | {row.variant} | {row.agent or '–'} | {row.trial_index} | "
             f"{row.status}{' (timeout)' if row.agent_timed_out else ''}{' (no usage)' if row.usage_missing else ''}"
-            f"{' (partial usage)' if row.usage_partial else ''} | "
+            f"{' (partial usage)' if row.usage_partial else ''}"
+            f"{' (reconnect)' if row.usage_reconnect else ''} | "
             f"{_fmt(row.reward)} | {_fmt(row.input_tokens)} | {_fmt(row.output_tokens)} | "
             f"{_fmt(row.cache_read_tokens)}/{_fmt(row.cache_write_tokens)} | "
             f"{_fmt(row.cost_usd)} ({row.cost_source or '–'}) | {_fmt(row.n_turns)} | {_fmt(row.n_tool_calls)} | "

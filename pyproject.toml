@@ -49,6 +49,9 @@ claude-code = "primase.agents.claude_code:ClaudeCodePlugin"
 codex = "primase.agents.codex:CodexPlugin"
 noop = "primase.agents.noop:NoopPlugin"
 
+[project.entry-points."primase.probes"]
+nodelog = "primase.probes.nodelog:NodelogProbe"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/primase"]
 

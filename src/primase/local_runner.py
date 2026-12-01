@@ -10,6 +10,7 @@ Layout written (Harbor-compatible, so :mod:`primase.collect` needs no special ca
         agent/instruction.md   exact prompt given to the agent
         agent/command.json     argv (instruction elided)
         agent/mcp.json         MCP config, when the agent plugin writes one (claude-code: always)
+        agent/<probe>/         experiment probe artifacts (e.g. agent/nodelog/calls.jsonl)
         verifier/reward.txt    written by tests/test.sh via $PRIMASE_VERIFIER_DIR
         state/                 scratch dir for fixture servers ($PRIMASE_STATE_DIR)
 
@@ -48,6 +49,8 @@ from pathlib import Path
 from typing import Any
 
 from .agents import LocalInvocation, get_agent
+from .probes import local_env as probe_local_env
+from .probes import local_finalize as probe_local_finalize
 
 
 def _now() -> str:
@@ -171,6 +174,8 @@ def run(spec: dict[str, Any]) -> dict[str, Any]:
         "config": {"agent": {"name": spec["agent"], "model_name": spec.get("model")}, "backend": "local"},
     }
     setup_proc: subprocess.Popen[Any] | None = None
+    probes = list(spec.get("probes") or [])
+    probe_scratch: Path | None = None
     try:
         instruction = render_instruction((task_dir / "instruction.md").read_text(), port, env)
         (agent_dir / "instruction.md").write_text(instruction)
@@ -199,12 +204,17 @@ def run(spec: dict[str, Any]) -> dict[str, Any]:
             Path(path).write_text(content)
         shown = ["<instruction>" if a == instruction else a for a in cmd.argv]
         (agent_dir / "command.json").write_text(json.dumps(shown))
+        proc_env = {**agent_env, **cmd.env}
+        if probes:
+            # probe output goes to a scratch dir outside the trial dir; moved into agent/ afterwards
+            probe_scratch = Path(tempfile.mkdtemp(prefix="primase-probe-"))
+            proc_env = probe_local_env(probes, proc_env, probe_scratch)
         a0 = _now()
         with (agent_dir / cmd.stdout_file).open("w") as out, (agent_dir / "stderr.txt").open("w") as err:
             proc = subprocess.Popen(
                 cmd.argv,
                 cwd=ws,
-                env={**agent_env, **cmd.env},
+                env=proc_env,
                 stdout=out,
                 stderr=err,
                 stdin=subprocess.DEVNULL,
@@ -247,6 +257,11 @@ def run(spec: dict[str, Any]) -> dict[str, Any]:
         result["exception_info"] = {"exception_type": type(e).__name__, "exception_message": str(e)[:500]}
     finally:
         _kill_group(setup_proc)
+        if probe_scratch is not None:
+            try:
+                probe_local_finalize(probes, probe_scratch, agent_dir)
+            except Exception as e:  # noqa: BLE001
+                result.setdefault("probe_error", f"{type(e).__name__}: {e}"[:300])
         result["finished_at"] = _now()
         (trial / "result.json").write_text(json.dumps(result, indent=2))
     return result

@@ -91,6 +91,7 @@ def plan(cfg: ExperimentConfig, environ: dict[str, str] | None = None) -> tuple[
                             mcp_servers=[srv.model_dump() for srv in v.mcp_servers],
                             model_id=m.id,
                             concurrency=cfg.concurrency,
+                            probes=[pr.model_dump() for pr in cfg.probes],
                         )
                         planned.append(PlannedTrial(spec, ctx, v, vname))
     return planned, notes

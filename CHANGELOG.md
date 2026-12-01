@@ -6,6 +6,9 @@ Primase's headline is now explicit: **correctness gate first, then token savings
 makes *tools* (browser CLIs, MCP servers, skills, prompts) first-class variants and adds a host
 backend for tools that cannot run in a container.
 
+- Harbor overlays copy the untouched task files instead of symlinking them. Harbor 0.25 rejects
+  task inputs that resolve outside the task dir, so symlinked overlays failed with "Either
+  datasets or tasks must be provided" before the agent started.
 - Variant `require_commands`: the local backend's `validate` fails when a tool CLI is not on PATH,
   so a missing tool is caught before any paid trial.
 
@@ -28,7 +31,32 @@ backend for tools that cannot run in a container.
 - **Provenance**: `variant_hash` covers the content of `@file` prompts and `overlay_files`;
   `tool_versions` records `--version` of each `require_commands` entry. Arm order rotates per
   task and trial. The Cursor plugin emits `tool_calls_by_name`.
-- New `TrialResult` fields: `usage_partial`, `tool_versions` (additive; schema stays 2.0).
+- **Cursor mid-run reconnects**: `cursor-agent` only reports usage in its final `result` event, and
+  after a connection drop + resume that event covers only the resumed stream. The cursor-cli plugin
+  now sets `CURSOR_EMIT_MODEL_CALL_USAGE=1` (local backend env; Harbor `--ae`), so the stream carries
+  one `usage`/`model_call` line per model call. The parser sums those (deduplicated by
+  `model_call_id`) and uses the sum when a `connection`/`retry` event was seen, when the sum exceeds
+  `result.usage`, or when there is no `result`. A reconnect without per-call lines is marked
+  `usage_partial` and excluded from token deltas. The local backend records the resolved
+  `cursor-agent` version via `command.json`.
+- New `TrialResult` fields: `usage_partial`, `usage_reconnect`, `usage_source`, `tool_versions`, and the
+  reconciliation audit `usage_model_calls`, `usage_model_call_totals`, `usage_result_totals`
+  (additive; schema stays 2.0; older `trials.csv` files still load). The report adds a "Usage
+  reconciliation" section when per-call usage was reported, listing trials whose per-call sum and
+  `result` usage differ.
+
+### Probes (observe-only instrumentation)
+
+- New top-level `probes:` list (`probes: [nodelog]` or `{name, options}`), a `Probe` interface and a
+  registry (`primase.probes` entry-point group). Probes never change what the agent sees and never
+  touch the verifier; an experiment without probes keeps its `config_hash`.
+- Built-in `nodelog`: a `NODE_OPTIONS=--require` preload logging every Node.js process of the agent
+  phase (argv, cwd, parent/child links, exit code, duration, stdout/stderr bytes + head/tail) to
+  `agent/nodelog/`. Local backend: env injection with the existing `NODE_OPTIONS` kept. Harbor:
+  `--ae` + a read-only `--mounts` of the staged script (no image rebuild); the image/task
+  `NODE_OPTIONS` is resolved on the host and kept. Pier: rejected by `validate`.
+- `TrialResult.probes` (per-probe summary), a report section shown only when probe data exists,
+  and `primase probe [name] [paths...]`.
 
 ### Verdict-first reports
 

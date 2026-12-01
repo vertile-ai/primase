@@ -23,6 +23,7 @@ Paths are relative to `root` (the benchmark directory). Unknown keys are rejecte
 | `network` | `open`\|`restricted` | `open` | overridden by `PRIMASE_NETWORK` |
 | `harbor_restricted_compose` | path? | | required when restricted |
 | `extra_args` | map[str, list[str]] | | per-backend argv |
+| `probes` | list[str \| {name, options}] | `[]` | observe-only instrumentation, e.g. `[nodelog]`; see [probes.md](probes.md) |
 | `budget` | BudgetSpec | | generic caps only |
 
 ## AgentSpec

@@ -76,6 +76,13 @@ class McpServerSpec(_Strict):
         return self
 
 
+class ProbeSpec(_Strict):
+    """One observe-only probe (see :mod:`primase.probes`). YAML: ``nodelog`` or ``{name: nodelog, options: {...}}``."""
+
+    name: str
+    options: dict[str, Any] = Field(default_factory=dict, description="probe-specific knobs")
+
+
 class VariantSpec(_Strict):
     """One experimental condition — a general override bundle, not only an env patch.
 
@@ -255,6 +262,13 @@ class ExperimentConfig(_Strict):
     )
     extra_args: dict[str, list[str]] = Field(default_factory=dict, description="extra argv per backend name")
     budget: BudgetSpec = Field(default_factory=BudgetSpec)
+    probes: list[ProbeSpec] = Field(
+        default_factory=list,
+        description=(
+            "observe-only instrumentation applied identically to every variant's agent phase, e.g. "
+            "[nodelog] (every Node.js process: argv, exit code, duration, output bytes). Default: none."
+        ),
+    )
 
     _source: Path | None = None
 
@@ -263,6 +277,15 @@ class ExperimentConfig(_Strict):
     def _slug(cls, v: str) -> str:
         if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,47}", v):
             raise ValueError("name must be a lowercase slug (a-z0-9._-, <=48 chars)")
+        return v
+
+    @field_validator("probes", mode="before")
+    @classmethod
+    def _probe_shorthand(cls, v: Any) -> Any:
+        if v is None:
+            return []
+        if isinstance(v, list):
+            return [{"name": p} if isinstance(p, str) else p for p in v]
         return v
 
     @field_validator("network")
@@ -305,6 +328,12 @@ class ExperimentConfig(_Strict):
                         h.check_model(m.id)
         except BudgetExceeded as e:
             raise ValueError(str(e)) from e
+        if self.probes:
+            from .probes import validate_probes
+
+            problems = validate_probes([p.model_dump() for p in self.probes])
+            if problems:
+                raise ValueError("; ".join(problems))
         return self
 
     def resolved_network(self, environ: dict[str, str] | None = None) -> NetworkMode:
@@ -327,6 +356,8 @@ class ExperimentConfig(_Strict):
         data = self.model_dump(mode="json")
         if not data["pricing"]:
             data.pop("pricing")
+        if not data.get("probes"):
+            data.pop("probes", None)  # keep config_hash of probe-less experiments unchanged
         return data
 
     def config_hash(self) -> str:

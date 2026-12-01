@@ -27,6 +27,7 @@ _LOCAL_TASK_TOML_KEYS = frozenset({"agent.timeout_sec", "verifier.timeout_sec"})
 class LocalBackend(Backend):
     name = "local"
     renders_mcp_into_task_toml = False
+    supports_probes = True
 
     @property
     def binary(self) -> Path:
@@ -99,6 +100,7 @@ class LocalBackend(Backend):
             if not (td / rel).exists():
                 ok = False
                 msgs.append(f"variant requires missing path {rel}")
+        ok = self._validate_probes(ctx, msgs) and ok
         msgs.append(
             f"local agent={ctx.agent} model={ctx.model_id} timeout={timeout}s x{ctx.agent_timeout_multiplier or 1} "
             f"mcp={[s.get('name') for s in ctx.mcp_servers]} overlay={ctx.has_content_overlay()}"
@@ -118,6 +120,7 @@ class LocalBackend(Backend):
             "model": ctx.model_id,
             "mcp_servers": ctx.mcp_servers,
             "agent_timeout_multiplier": ctx.agent_timeout_multiplier,
+            "probes": ctx.probes,
         }
         path.write_text(json.dumps(payload, indent=2, default=str))
 

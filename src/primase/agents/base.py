@@ -144,6 +144,13 @@ class AgentPlugin(ABC):
         """
         return generic_local_command(inv, default_stdout=f"{self.name}.txt")
 
+    def harbor_env(self, kwargs: dict[str, Any] | None = None) -> dict[str, str]:
+        """Non-secret env the agent process needs inside the Harbor container (``harbor run --ae K=V``).
+
+        Secrets never go here (argv is logged); they travel via the process env only.
+        """
+        return {}
+
     def budget_hooks(self, plugin_config: dict[str, Any] | None = None) -> list[BudgetHook]:
         """Return budget hooks configured by the experiment's ``agent.plugin`` block."""
         return []

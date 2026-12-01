@@ -47,6 +47,7 @@ class RunContext:
     mcp_servers: list[dict[str, Any]] = field(default_factory=list)
     model_id: str | None = None
     concurrency: int = 1
+    probes: list[dict[str, Any]] = field(default_factory=list)
 
     def has_content_overlay(self) -> bool:
         """True when the variant changes task files beyond task.toml table keys."""
@@ -71,6 +72,8 @@ class Validation:
 
 class Backend(ABC):
     name: str = "base"
+    #: backends that can inject experiment ``probes`` into the agent phase (see primase.probes)
+    supports_probes: bool = False
 
     def __init__(self, root: Path) -> None:
         self.root = Path(root)
@@ -124,7 +127,18 @@ class Backend(ABC):
             if srv.get("env"):
                 ok = False
                 msgs.append(f"mcp_servers[{srv.get('name')}].env is only supported on the local backend")
+        ok = self._validate_probes(ctx, msgs) and ok
         return Validation(ok, str(ctx.task_dir), msgs)
+
+    def _validate_probes(self, ctx: RunContext, msgs: list[str]) -> bool:
+        if not ctx.probes:
+            return True
+        names = ", ".join(str(p.get("name")) for p in ctx.probes)
+        if not self.supports_probes:
+            msgs.append(f"probes ({names}) are not supported by the {self.name} backend")
+            return False
+        msgs.append(f"probes={names}")
+        return True
 
     def job_dir(self, spec: TrialSpec, ctx: RunContext) -> Path:
         return ctx.jobs_dir / spec.job_name
@@ -278,6 +292,17 @@ class Backend(ABC):
             # convention: a retained tag inserts "keep-" after the prefix
             keep = img.replace(image_prefix, f"{image_prefix}keep-", 1)
             subprocess.run(["docker", "tag", keep, img], capture_output=True)
+
+    def _agent_env_args(self, ctx: RunContext, env_flag: str) -> list[str]:
+        """Plugin-declared, non-secret agent env (e.g. cursor-cli per-model-call usage)."""
+        try:
+            env = get_agent(ctx.agent).harbor_env(ctx.agent_kwargs)
+        except KeyError:
+            return []
+        args: list[str] = []
+        for k, v in env.items():
+            args += [env_flag, f"{k}={v}"]
+        return args
 
     def _agent_args(self, ctx: RunContext, kw_flag: str) -> list[str]:
         try:
